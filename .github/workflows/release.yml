@@ -1,0 +1,89 @@
+name: Publish signed Sio firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - version.json
+      - firmware/**
+      - ota-public.pem
+      - verify.py
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sio-stable
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify signature, target, contents and release order
+        id: verify
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! /usr/bin/python3 -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y python3-cryptography
+          fi
+          # Published image paths are permanent. A new version adds a new file.
+          if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            git diff --exit-code --no-renames --diff-filter=DMT --name-only "$BEFORE" HEAD -- firmware/
+          fi
+          previous=()
+          if git show-ref --verify --quiet refs/remotes/origin/stable; then
+            git show origin/stable:version.json > "$RUNNER_TEMP/previous.json"
+            previous=(--previous "$RUNNER_TEMP/previous.json")
+          fi
+          version=$(/usr/bin/python3 -B verify.py "${previous[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            # Retry after a partially completed run without replacing assets.
+            test "$(gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+            gh release download "$tag" --dir "$RUNNER_TEMP/check"
+            cmp "firmware/$VERSION.bin" "$RUNNER_TEMP/check/$VERSION.bin"
+            cmp version.json "$RUNNER_TEMP/check/version.json"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Sio $tag" \
+              --notes "Signed firmware for the Sio ESP32-S3 thermostat." \
+              "firmware/$VERSION.bin" version.json
+          fi
+
+      - name: Advance the device channel
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Stable contains just the manifest. A normal fast-forward push
+          # also prevents this job from overwriting a concurrent promotion.
+          parents=()
+          if git show-ref --verify --quiet refs/remotes/origin/stable; then
+            if git diff --quiet origin/stable HEAD -- version.json; then exit 0; fi
+            parents=(-p origin/stable)
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tree=$(git ls-tree HEAD version.json | git mktree)
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "Publish Sio $(git describe --tags --always HEAD)")
+          git push origin "$commit:refs/heads/stable"
