@@ -1,7 +1,7 @@
 {
   "device": "sio-esp32s3",
-  "version": "1.4.3",
-  "size": 3004288,
-  "sha256": "e3c62231466e3e08e16c5b635aae2bf278fa1a59b9cf9a25f7502792e192d1b7",
-  "signature": "b09d337b60bcd73b7347b1a114173c5cf42b82a71e0ec1d11ee630c107a2321e504ea586ed5aa5913aeb28fd45b57e4a47e24a0e11b1a4ae3f096cd316f78920"
+  "version": "1.4.4",
+  "size": 3004304,
+  "sha256": "d1ef27d3491794e4e6c2ac46d0d6e5d61e149b91fb7a8eea52f7bdd32b6ba529",
+  "signature": "42a77cfadae2a5578848e6d183493ce9d4eea8a964e2f4e361ac8ec221cd7355c2d6fb29b17fa7d0476be27955d0b9211cd54a5a8c70ba58bb8794cf99db92b1"
 }
